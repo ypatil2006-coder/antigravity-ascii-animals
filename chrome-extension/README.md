@@ -19,9 +19,8 @@ Brings the procedural ASCII art ecosystem from Google Antigravity directly to Ch
   - 🌊 **Manta Ray** (`8`) — Ocean manta with undulating wing sweeps
 - **Obsidian Black New Tab (`#07080c`)**:
   - Fullscreen ASCII canvas running at smooth 36–60fps
-  - Minimalist Google search bar with instant URL detection
-  - Glass quick-links (YouTube, GitHub, Gmail, Reddit, X/Twitter, Claude)
-  - Time & Date display
+  - Native Chrome-style Google wordmark & search bar with instant URL detection
+  - Real Chrome most-visited shortcuts (`topSites` + favicons) with zero hardcoded presets
 - **Interactive Controls**:
   - Top-right species dropdown menu with glowing accent indicators
   - Keyboard hotkeys: press `1` through `8` to switch species instantly

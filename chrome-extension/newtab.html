@@ -10,9 +10,12 @@
   <!-- Fullscreen ASCII Creatures Canvas -->
   <canvas id="ascii-canvas"></canvas>
 
-  <!-- Top Bar Controls -->
+  <!-- Top Bar -->
   <header class="top-bar">
-    <div class="top-bar-spacer"></div>
+    <nav class="ntp-nav" aria-label="Google links">
+      <a class="ntp-nav-link" href="https://mail.google.com">Gmail</a>
+      <a class="ntp-nav-link" href="https://www.google.com/imghp">Images</a>
+    </nav>
     <div class="theme-dropdown-wrapper">
       <button id="theme-dropdown-btn" type="button" aria-haspopup="true" aria-expanded="false">
         <span class="active-dot" id="active-species-dot"></span>
@@ -28,10 +31,18 @@
     </div>
   </header>
 
-  <!-- Center Hero Content -->
+  <!-- Chrome-style Center Stage -->
   <main class="center-container" id="ui-container">
-    <div class="time-display" id="time-display">12:00</div>
-    <div class="date-display" id="date-display">Monday, November 17</div>
+    <div class="google-logo" aria-label="Google">
+      <svg viewBox="0 0 272 92" width="272" height="92" fill="#ffffff" role="img" aria-label="Google">
+        <path d="M115.75 47.18c0 12.77-9.99 22.18-22.25 22.18s-22.25-9.41-22.25-22.18C71.25 34.32 81.24 25 93.5 25s22.25 9.32 22.25 22.18zm-9.74 0c0-7.98-5.79-13.44-12.51-13.44S80.99 39.2 80.99 47.18c0 7.9 5.79 13.44 12.51 13.44s12.51-5.55 12.51-13.44z"/>
+        <path d="M163.75 47.18c0 12.77-9.99 22.18-22.25 22.18s-22.25-9.41-22.25-22.18c0-12.85 9.99-22.18 22.25-22.18s22.25 9.32 22.25 22.18zm-9.74 0c0-7.98-5.79-13.44-12.51-13.44s-12.51 5.46-12.51 13.44c0 7.9 5.79 13.44 12.51 13.44s12.51-5.55 12.51-13.44z"/>
+        <path d="M209.75 26.34v39.82c0 16.38-9.66 23.07-21.08 23.07-10.75 0-17.22-7.19-19.66-13.07l8.48-3.53c1.51 3.61 5.21 7.87 11.17 7.87 7.31 0 11.84-4.51 11.84-13v-3.19h-.34c-2.18 2.69-6.38 5.04-11.68 5.04-11.09 0-21.25-9.66-21.25-22.09 0-12.52 10.16-22.26 21.25-22.26 5.29 0 9.49 2.35 11.68 4.96h.34v-3.61h9.25zm-8.56 20.92c0-7.81-5.21-13.52-11.84-13.52-6.72 0-12.35 5.71-12.35 13.52 0 7.73 5.63 13.36 12.35 13.36 6.63 0 11.84-5.63 11.84-13.36z"/>
+        <path d="M225 3v65h-9.5V3h9.5z"/>
+        <path d="M262.02 54.48l7.56 5.04c-2.44 3.61-8.32 9.83-18.48 9.83-12.6 0-22.01-9.74-22.01-22.18 0-13.19 9.49-22.18 20.92-22.18 11.51 0 17.14 9.16 18.98 14.11l1.01 2.52-29.65 12.28c2.27 4.45 5.8 6.72 10.75 6.72 4.96 0 8.4-2.44 10.92-6.14zm-23.27-7.98l19.82-8.23c-1.09-2.77-4.37-4.7-8.23-4.7-4.95 0-11.84 4.37-11.59 12.93z"/>
+        <path d="M35.29 41.41V32H67c.31 1.64.47 3.58.47 5.68 0 7.06-1.93 15.79-8.15 22.01-6.05 6.3-13.78 9.66-24.02 9.66C16.32 69.35.36 53.89.36 34.91.36 15.93 16.32.47 35.3.47c10.5 0 17.98 4.12 23.6 9.49l-6.64 6.64c-4.03-3.78-9.49-6.72-16.97-6.72-13.86 0-24.7 11.17-24.7 25.03 0 13.86 10.84 25.03 24.7 25.03 8.99 0 14.11-3.61 17.39-6.89 2.66-2.66 4.41-6.46 5.1-11.65l-22.49.01z"/>
+      </svg>
+    </div>
 
     <!-- Search Form -->
     <form class="search-form" id="search-form" action="https://www.google.com/search" method="GET">
@@ -40,52 +51,19 @@
           <circle cx="11" cy="11" r="8"></circle>
           <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
         </svg>
-        <input 
-          type="text" 
-          name="q" 
-          id="search-input" 
-          placeholder="Search Google or enter URL" 
-          autocomplete="off" 
+        <input
+          type="text"
+          name="q"
+          id="search-input"
+          placeholder="Search Google or type a URL"
+          autocomplete="off"
           autofocus
         />
       </div>
     </form>
 
-    <!-- Quick Links Bar -->
-    <nav class="quick-links" aria-label="Quick Links">
-      <a href="https://www.youtube.com" class="link-chip" title="YouTube">
-        <span class="chip-icon">▶</span>
-        <span>YouTube</span>
-      </a>
-      <a href="https://github.com" class="link-chip" title="GitHub">
-        <span class="chip-icon">⚡</span>
-        <span>GitHub</span>
-      </a>
-      <a href="https://mail.google.com" class="link-chip" title="Gmail">
-        <span class="chip-icon">✉</span>
-        <span>Gmail</span>
-      </a>
-      <a href="https://www.reddit.com" class="link-chip" title="Reddit">
-        <span class="chip-icon">●</span>
-        <span>Reddit</span>
-      </a>
-      <a href="https://x.com" class="link-chip" title="X / Twitter">
-        <span class="chip-icon">𝕏</span>
-        <span>Twitter</span>
-      </a>
-      <a href="https://claude.ai" class="link-chip" title="Claude">
-        <span class="chip-icon">✦</span>
-        <span>Claude</span>
-      </a>
-    </nav>
-
-    <footer class="shortcuts-hint">
-      <span>Press <b>1-8</b> to switch species</span>
-      <span class="dot-sep">•</span>
-      <span>Click to startle / feed</span>
-      <span class="dot-sep">•</span>
-      <span>Press <b>H</b> to hide UI</span>
-    </footer>
+    <!-- User's Real Chrome Most-Visited Shortcuts -->
+    <nav class="top-sites-grid" id="top-sites-grid" aria-label="Shortcuts"></nav>
   </main>
 
   <script src="engine.js"></script>

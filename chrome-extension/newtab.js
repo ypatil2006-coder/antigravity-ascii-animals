@@ -10,6 +10,18 @@
   const activeLabel = document.getElementById("active-species-label");
   const chevron = dropdownBtn?.querySelector(".chevron");
   const uiContainer = document.getElementById("ui-container");
+  const modalBackdrop = document.getElementById("shortcut-modal-backdrop");
+  const modalTitle = document.getElementById("shortcut-modal-title");
+  const modalForm = document.getElementById("shortcut-modal-form");
+  const modalNameInput = document.getElementById("shortcut-name-input");
+  const modalUrlInput = document.getElementById("shortcut-url-input");
+  const modalUrlError = document.getElementById("shortcut-url-error");
+  const modalCancelBtn = document.getElementById("shortcut-cancel-btn");
+  const modalDoneBtn = document.getElementById("shortcut-done-btn");
+  const snackbar = document.getElementById("ntp-snackbar");
+  const snackbarMsg = document.getElementById("ntp-snackbar-msg");
+  const snackbarUndoBtn = document.getElementById("ntp-snackbar-undo");
+  const snackbarRestoreBtn = document.getElementById("ntp-snackbar-restore");
 
   let engine = null;
   let currentAnimal = "koi";
@@ -17,10 +29,18 @@
   let isUiVisible = true;
   let cachedTopSites = [];
   let hiddenUrls = new Set();
-  let showAllSites = true;
+  let editedTopSites = {};
+  let addedShortcuts = [];
+  let chromeSyncedShortcuts = null;
+  let chromeShortcutsDirty = false;
+  let openShortcutMenuEl = null;
+  let openShortcutMoreBtn = null;
+  let editingTarget = null;
+  let lastSnapshot = null;
+  let snackbarTimer = null;
 
-  const MAX_COMPACT = 5;
-  const MAX_EXPANDED = 10;
+  const MAX_SHORTCUTS = 10;
+  const MAX_AUTO_TOPSITES = 9;
 
   const SPECIES = window.SPECIES_CONFIG || [
     { key: "butterflies", label: "Butterfly", color: "#38bdf8", hotkey: "1" },
@@ -67,8 +87,8 @@
     }
     updateDropdownUI(animalKey);
 
-    if (chrome?.storage?.local) {
-      chrome.storage.local.set({ ascii_animal_theme: animalKey });
+    if (window.AsciiAnimalsStorage && chrome?.storage) {
+      window.AsciiAnimalsStorage.set({ ascii_animal_theme: animalKey });
     } else {
       localStorage.setItem("ascii_animal_theme", animalKey);
     }
@@ -137,9 +157,12 @@
     if (isMenuOpen && !dropdownMenu?.contains(e.target) && e.target !== dropdownBtn) {
       closeMenu();
     }
+    if (openShortcutMenuEl && !openShortcutMenuEl.contains(e.target) && e.target !== openShortcutMoreBtn) {
+      closeShortcutMenu();
+    }
   });
 
-  // 4. Chrome Real Top-Sites Shortcuts
+  // 4. Chrome Real Top-Sites & Chrome-Style Shortcuts
   function formatSiteLabel(site) {
     if (site.title && site.title.trim()) {
       return site.title.trim();
@@ -163,15 +186,198 @@
     return "";
   }
 
+  function normalizeAndValidateUrl(raw) {
+    const trimmed = (raw || "").trim();
+    if (!trimmed || /\s/.test(trimmed)) {
+      return { valid: false, url: "" };
+    }
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^https?:/i.test(trimmed)) {
+      return { valid: false, url: "" };
+    }
+    const candidate = /^https?:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      const parsed = new URL(candidate);
+      if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) {
+        return { valid: false, url: "" };
+      }
+      return { valid: true, url: parsed.href };
+    } catch (_) {
+      return { valid: false, url: "" };
+    }
+  }
+
+  function saveShortcutState() {
+    const payload = {
+      hidden_top_sites: Array.from(hiddenUrls),
+      edited_top_sites: editedTopSites,
+      added_shortcuts: addedShortcuts,
+      chrome_synced_shortcuts: chromeSyncedShortcuts,
+      chrome_shortcuts_dirty: chromeShortcutsDirty
+    };
+    if (window.AsciiAnimalsStorage && chrome?.storage) {
+      window.AsciiAnimalsStorage.set(payload);
+    } else {
+      try {
+        localStorage.setItem("ntp_shortcut_state", JSON.stringify(payload));
+      } catch (_) {}
+    }
+  }
+
+  function takeSnapshot() {
+    return {
+      hiddenUrls: Array.from(hiddenUrls),
+      editedTopSites: { ...editedTopSites },
+      addedShortcuts: addedShortcuts.map(item => ({ ...item })),
+      chromeSyncedShortcuts: Array.isArray(chromeSyncedShortcuts)
+        ? chromeSyncedShortcuts.map(item => ({ ...item }))
+        : null,
+      chromeShortcutsDirty
+    };
+  }
+
+  function restoreSnapshot(snap) {
+    if (!snap) return;
+    hiddenUrls = new Set(snap.hiddenUrls || []);
+    editedTopSites = { ...(snap.editedTopSites || {}) };
+    addedShortcuts = (snap.addedShortcuts || []).map(item => ({ ...item }));
+    chromeSyncedShortcuts = Array.isArray(snap.chromeSyncedShortcuts)
+      ? snap.chromeSyncedShortcuts.map(item => ({ ...item }))
+      : null;
+    chromeShortcutsDirty = Boolean(snap.chromeShortcutsDirty);
+    saveShortcutState();
+    renderTopSites();
+  }
+
+  function hideSnackbar() {
+    if (snackbarTimer) {
+      clearTimeout(snackbarTimer);
+      snackbarTimer = null;
+    }
+    snackbar?.classList.add("hidden");
+  }
+
+  function showSnackbar(message, snapshot) {
+    lastSnapshot = snapshot;
+    if (snackbarMsg) snackbarMsg.textContent = message;
+    snackbar?.classList.remove("hidden");
+    if (snackbarTimer) clearTimeout(snackbarTimer);
+    snackbarTimer = setTimeout(() => {
+      snackbar?.classList.add("hidden");
+      snackbarTimer = null;
+    }, 6000);
+  }
+
+  function closeShortcutMenu() {
+    if (openShortcutMenuEl) {
+      openShortcutMenuEl.remove();
+      openShortcutMenuEl = null;
+    }
+    if (openShortcutMoreBtn) {
+      openShortcutMoreBtn.setAttribute("aria-expanded", "false");
+      openShortcutMoreBtn = null;
+    }
+  }
+
+  function isModalOpen() {
+    return Boolean(modalBackdrop && !modalBackdrop.classList.contains("hidden"));
+  }
+
+  function updateModalValidation(showError = false) {
+    const { valid } = normalizeAndValidateUrl(modalUrlInput?.value);
+    if (modalDoneBtn) {
+      modalDoneBtn.disabled = !valid;
+    }
+    const shouldShowError = showError && !valid;
+    modalUrlInput?.classList.toggle("invalid", shouldShowError);
+    modalUrlError?.classList.toggle("hidden", !shouldShowError);
+    return valid;
+  }
+
+  function openShortcutModal(mode, item = null) {
+    closeShortcutMenu();
+    editingTarget = mode === "edit" ? item : null;
+
+    if (modalTitle) {
+      modalTitle.textContent = mode === "edit" ? "Edit shortcut" : "Add shortcut";
+    }
+    if (modalNameInput) {
+      modalNameInput.value = mode === "edit" && item ? (item.title || "") : "";
+    }
+    if (modalUrlInput) {
+      modalUrlInput.value = mode === "edit" && item ? (item.url || "") : "";
+      modalUrlInput.classList.remove("invalid");
+    }
+    modalUrlError?.classList.add("hidden");
+    updateModalValidation(false);
+
+    modalBackdrop?.classList.remove("hidden");
+    requestAnimationFrame(() => modalNameInput?.focus());
+  }
+
+  function closeShortcutModal() {
+    modalBackdrop?.classList.add("hidden");
+    editingTarget = null;
+  }
+
+  function removeShortcutItem(item) {
+    closeShortcutMenu();
+    const snap = takeSnapshot();
+    if (item.source === "synced" && Array.isArray(chromeSyncedShortcuts)) {
+      chromeSyncedShortcuts = chromeSyncedShortcuts.filter(s => s.id !== item.id);
+      chromeShortcutsDirty = true;
+    } else if (item.source === "added") {
+      addedShortcuts = addedShortcuts.filter(s => s.id !== item.id);
+    } else {
+      hiddenUrls.add(item.originalUrl);
+      delete editedTopSites[item.originalUrl];
+    }
+    saveShortcutState();
+    renderTopSites();
+    showSnackbar("Shortcut removed", snap);
+  }
+
+  function getResolvedShortcuts() {
+    if (Array.isArray(chromeSyncedShortcuts)) {
+      return chromeSyncedShortcuts.slice(0, MAX_SHORTCUTS).map(s => ({
+        source: "synced",
+        id: s.id,
+        title: s.title,
+        url: s.url
+      }));
+    }
+
+    const addedUrlSet = new Set(addedShortcuts.map(s => s.url));
+    const autoTopSites = cachedTopSites
+      .slice(0, MAX_AUTO_TOPSITES)
+      .filter(s => s?.url && !hiddenUrls.has(s.url))
+      .map(s => {
+        const override = editedTopSites[s.url];
+        return {
+          source: "topsite",
+          originalUrl: s.url,
+          title: override?.title ?? s.title ?? "",
+          url: override?.url ?? s.url
+        };
+      })
+      .filter(s => !addedUrlSet.has(s.url));
+
+    const maxTopCount = Math.max(0, MAX_SHORTCUTS - addedShortcuts.length);
+    const customItems = addedShortcuts.map(s => ({
+      source: "added",
+      id: s.id,
+      title: s.title,
+      url: s.url
+    }));
+
+    return [...autoTopSites.slice(0, maxTopCount), ...customItems].slice(0, MAX_SHORTCUTS);
+  }
+
   function renderTopSites() {
     if (!topSitesGrid) return;
+    closeShortcutMenu();
     topSitesGrid.innerHTML = "";
 
-    const visible = cachedTopSites.filter(s => s?.url && !hiddenUrls.has(s.url));
-    if (visible.length === 0) return;
-
-    const limit = showAllSites ? MAX_EXPANDED : MAX_COMPACT;
-    const shown = visible.slice(0, limit);
+    const shown = getResolvedShortcuts();
 
     shown.forEach(site => {
       const label = formatSiteLabel(site);
@@ -209,61 +415,222 @@
       titleEl.className = "site-title";
       titleEl.textContent = label;
 
-      const dismissBtn = document.createElement("button");
-      dismissBtn.type = "button";
-      dismissBtn.className = "site-dismiss";
-      dismissBtn.title = "Remove shortcut";
-      dismissBtn.setAttribute("aria-label", `Remove ${label}`);
-      dismissBtn.textContent = "×";
-      dismissBtn.addEventListener("click", (e) => {
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "site-more-btn";
+      moreBtn.title = "More actions";
+      moreBtn.setAttribute("aria-label", `More actions for ${label}`);
+      moreBtn.setAttribute("aria-haspopup", "menu");
+      moreBtn.setAttribute("aria-expanded", "false");
+      moreBtn.innerHTML = `
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="12" cy="5" r="1.8"></circle>
+          <circle cx="12" cy="12" r="1.8"></circle>
+          <circle cx="12" cy="19" r="1.8"></circle>
+        </svg>
+      `;
+
+      moreBtn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        hiddenUrls.add(site.url);
-        chrome?.storage?.local?.set({ hidden_top_sites: Array.from(hiddenUrls) });
-        renderTopSites();
+
+        if (openShortcutMoreBtn === moreBtn) {
+          closeShortcutMenu();
+          return;
+        }
+        closeShortcutMenu();
+
+        const menu = document.createElement("div");
+        menu.className = "shortcut-menu";
+        menu.setAttribute("role", "menu");
+
+        const editItem = document.createElement("button");
+        editItem.type = "button";
+        editItem.className = "shortcut-menu-item";
+        editItem.setAttribute("role", "menuitem");
+        editItem.textContent = "Edit shortcut";
+        editItem.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openShortcutModal("edit", { ...site, title: label });
+        });
+
+        const removeItem = document.createElement("button");
+        removeItem.type = "button";
+        removeItem.className = "shortcut-menu-item";
+        removeItem.setAttribute("role", "menuitem");
+        removeItem.textContent = "Remove";
+        removeItem.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          removeShortcutItem(site);
+        });
+
+        menu.appendChild(editItem);
+        menu.appendChild(removeItem);
+        tile.appendChild(menu);
+
+        moreBtn.setAttribute("aria-expanded", "true");
+        openShortcutMenuEl = menu;
+        openShortcutMoreBtn = moreBtn;
       });
 
       tile.appendChild(circle);
       tile.appendChild(titleEl);
-      tile.appendChild(dismissBtn);
+      tile.appendChild(moreBtn);
       topSitesGrid.appendChild(tile);
     });
 
-    if (visible.length > MAX_COMPACT) {
-      const toggleRow = document.createElement("div");
-      toggleRow.className = "show-toggle-row";
-
-      const toggleBtn = document.createElement("button");
-      toggleBtn.type = "button";
-      toggleBtn.className = "site-tile";
-      toggleBtn.innerHTML = `
+    if (shown.length < MAX_SHORTCUTS) {
+      const addTile = document.createElement("button");
+      addTile.type = "button";
+      addTile.className = "site-tile add-shortcut-tile";
+      addTile.setAttribute("aria-label", "Add shortcut");
+      addTile.innerHTML = `
         <div class="site-icon-circle">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            ${showAllSites
-              ? '<polyline points="18 15 12 9 6 15"></polyline>'
-              : '<polyline points="6 9 12 15 18 9"></polyline>'}
+          <svg class="add-shortcut-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
           </svg>
         </div>
-        <span class="site-title">${showAllSites ? "Show less" : "Show more"}</span>
+        <span class="site-title">Add shortcut</span>
       `;
-      toggleBtn.addEventListener("click", () => {
-        showAllSites = !showAllSites;
-        chrome?.storage?.local?.set({ show_all_top_sites: showAllSites });
-        renderTopSites();
+      addTile.addEventListener("click", () => {
+        openShortcutModal("add");
       });
-
-      toggleRow.appendChild(toggleBtn);
-      topSitesGrid.appendChild(toggleRow);
+      topSitesGrid.appendChild(addTile);
     }
   }
 
   function loadTopSites() {
-    if (!chrome?.topSites?.get) return;
+    if (!chrome?.topSites?.get) {
+      renderTopSites();
+      return;
+    }
     chrome.topSites.get((sites) => {
       cachedTopSites = Array.isArray(sites) ? sites : [];
       renderTopSites();
     });
   }
+
+  async function syncFromChromeIfClean() {
+    if (chromeShortcutsDirty || isModalOpen() || openShortcutMenuEl) return false;
+    if (!window.AsciiAnimalsStorage?.syncChromeShortcuts) return false;
+    const res = await window.AsciiAnimalsStorage.syncChromeShortcuts();
+    if (res.ok && res.shortcuts.length > 0) {
+      const next = res.shortcuts;
+      const changed =
+        !Array.isArray(chromeSyncedShortcuts) ||
+        next.length !== chromeSyncedShortcuts.length ||
+        next.some((s, i) => s.url !== chromeSyncedShortcuts[i]?.url || s.title !== chromeSyncedShortcuts[i]?.title);
+      chromeSyncedShortcuts = next;
+      if (changed) {
+        renderTopSites();
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function refreshTopSitesIfChanged() {
+    if (Array.isArray(chromeSyncedShortcuts)) {
+      syncFromChromeIfClean();
+      return;
+    }
+    if (!chrome?.topSites?.get || isModalOpen() || openShortcutMenuEl) return;
+    chrome.topSites.get((sites) => {
+      const next = Array.isArray(sites) ? sites : [];
+      const changed =
+        next.length !== cachedTopSites.length ||
+        next.some((s, i) => s?.url !== cachedTopSites[i]?.url || s?.title !== cachedTopSites[i]?.title);
+      if (changed) {
+        cachedTopSites = next;
+        renderTopSites();
+      }
+    });
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      refreshTopSitesIfChanged();
+    }
+  });
+  window.addEventListener("focus", refreshTopSitesIfChanged);
+
+  modalUrlInput?.addEventListener("input", () => updateModalValidation(false));
+  modalCancelBtn?.addEventListener("click", closeShortcutModal);
+  modalBackdrop?.addEventListener("click", (e) => {
+    if (e.target === modalBackdrop) {
+      closeShortcutModal();
+    }
+  });
+
+  modalForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const { valid, url } = normalizeAndValidateUrl(modalUrlInput?.value);
+    if (!valid) {
+      updateModalValidation(true);
+      modalUrlInput?.focus();
+      return;
+    }
+
+    const rawName = (modalNameInput?.value || "").trim();
+    const finalTitle = rawName || formatSiteLabel({ url });
+
+    if (editingTarget) {
+      if (editingTarget.source === "synced" && Array.isArray(chromeSyncedShortcuts)) {
+        chromeSyncedShortcuts = chromeSyncedShortcuts.map(item =>
+          item.id === editingTarget.id ? { ...item, title: finalTitle, url } : item
+        );
+        chromeShortcutsDirty = true;
+      } else if (editingTarget.source === "added") {
+        addedShortcuts = addedShortcuts.map(item =>
+          item.id === editingTarget.id ? { ...item, title: finalTitle, url } : item
+        );
+      } else {
+        editedTopSites[editingTarget.originalUrl] = { title: finalTitle, url };
+      }
+    } else if (Array.isArray(chromeSyncedShortcuts)) {
+      chromeSyncedShortcuts.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title: finalTitle,
+        url
+      });
+      chromeShortcutsDirty = true;
+    } else {
+      addedShortcuts.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title: finalTitle,
+        url
+      });
+    }
+
+    saveShortcutState();
+    closeShortcutModal();
+    renderTopSites();
+  });
+
+  snackbarUndoBtn?.addEventListener("click", () => {
+    const snap = lastSnapshot;
+    lastSnapshot = null;
+    hideSnackbar();
+    restoreSnapshot(snap);
+  });
+
+  snackbarRestoreBtn?.addEventListener("click", async () => {
+    lastSnapshot = null;
+    hideSnackbar();
+    hiddenUrls = new Set();
+    editedTopSites = {};
+    addedShortcuts = [];
+    chromeShortcutsDirty = false;
+    if (Array.isArray(chromeSyncedShortcuts) && await syncFromChromeIfClean()) {
+      return;
+    }
+    chromeSyncedShortcuts = null;
+    saveShortcutState();
+    renderTopSites();
+  });
 
   // 5. Search Submissions
   searchForm?.addEventListener("submit", (e) => {
@@ -284,7 +651,7 @@
   window.addEventListener("pointerdown", (e) => {
     if (!engine) return;
     const target = e.target;
-    if (target && target.closest("#theme-dropdown-btn, #theme-dropdown-menu, .search-box, .site-tile, .ntp-nav-link, a, button, input")) {
+    if (target && target.closest("#theme-dropdown-btn, #theme-dropdown-menu, .search-box, .site-tile, .ntp-nav-link, #shortcut-modal, .shortcut-menu, .ntp-snackbar, a, button, input")) {
       return;
     }
     const rect = canvas?.getBoundingClientRect();
@@ -296,13 +663,22 @@
 
   // 7. Keyboard Shortcuts (1-8 for species, H for UI toggle)
   window.addEventListener("keydown", (e) => {
-    const tag = e.target?.tagName?.toLowerCase();
-    if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) {
+    if (e.key === "Escape") {
+      if (isModalOpen()) {
+        closeShortcutModal();
+        return;
+      }
+      closeShortcutMenu();
+      closeMenu();
       return;
     }
 
-    if (e.key === "Escape") {
-      closeMenu();
+    if (isModalOpen()) {
+      return;
+    }
+
+    const tag = e.target?.tagName?.toLowerCase();
+    if (tag === "input" || tag === "textarea" || e.target?.isContentEditable) {
       return;
     }
 
@@ -332,11 +708,14 @@
   async function loadInitialState() {
     let savedAnimal = "koi";
     try {
-      if (chrome?.storage?.local) {
-        const res = await chrome.storage.local.get([
+      if (window.AsciiAnimalsStorage && chrome?.storage) {
+        const res = await window.AsciiAnimalsStorage.get([
           "ascii_animal_theme",
           "hidden_top_sites",
-          "show_all_top_sites"
+          "edited_top_sites",
+          "added_shortcuts",
+          "chrome_synced_shortcuts",
+          "chrome_shortcuts_dirty"
         ]);
         if (res?.ascii_animal_theme) {
           savedAnimal = res.ascii_animal_theme;
@@ -344,27 +723,82 @@
         if (Array.isArray(res?.hidden_top_sites)) {
           hiddenUrls = new Set(res.hidden_top_sites);
         }
-        if (typeof res?.show_all_top_sites === "boolean") {
-          showAllSites = res.show_all_top_sites;
+        if (res?.edited_top_sites && typeof res.edited_top_sites === "object") {
+          editedTopSites = res.edited_top_sites;
+        }
+        if (Array.isArray(res?.added_shortcuts)) {
+          addedShortcuts = res.added_shortcuts;
+        }
+        if (Array.isArray(res?.chrome_synced_shortcuts)) {
+          chromeSyncedShortcuts = res.chrome_synced_shortcuts;
+        }
+        if (typeof res?.chrome_shortcuts_dirty === "boolean") {
+          chromeShortcutsDirty = res.chrome_shortcuts_dirty;
         }
       } else {
         const local = localStorage.getItem("ascii_animal_theme");
         if (local) savedAnimal = local;
+        const rawShortcuts = localStorage.getItem("ntp_shortcut_state");
+        if (rawShortcuts) {
+          const parsed = JSON.parse(rawShortcuts);
+          if (Array.isArray(parsed?.hidden_top_sites)) {
+            hiddenUrls = new Set(parsed.hidden_top_sites);
+          }
+          if (parsed?.edited_top_sites && typeof parsed.edited_top_sites === "object") {
+            editedTopSites = parsed.edited_top_sites;
+          }
+          if (Array.isArray(parsed?.added_shortcuts)) {
+            addedShortcuts = parsed.added_shortcuts;
+          }
+          if (Array.isArray(parsed?.chrome_synced_shortcuts)) {
+            chromeSyncedShortcuts = parsed.chrome_synced_shortcuts;
+          }
+          if (typeof parsed?.chrome_shortcuts_dirty === "boolean") {
+            chromeShortcutsDirty = parsed.chrome_shortcuts_dirty;
+          }
+        }
       }
     } catch (_) {}
 
     initEngine(savedAnimal);
     populateMenu();
     loadTopSites();
+    syncFromChromeIfClean();
   }
 
   if (chrome?.storage?.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === "local" && changes.ascii_animal_theme) {
+      if (area !== "sync" && area !== "local") return;
+      if (changes.ascii_animal_theme) {
         const newAnimal = changes.ascii_animal_theme.newValue;
         if (newAnimal && newAnimal !== currentAnimal) {
           setSpecies(newAnimal);
         }
+      }
+      let shortcutsChanged = false;
+      if (changes.hidden_top_sites && Array.isArray(changes.hidden_top_sites.newValue)) {
+        hiddenUrls = new Set(changes.hidden_top_sites.newValue);
+        shortcutsChanged = true;
+      }
+      if (changes.edited_top_sites && typeof changes.edited_top_sites.newValue === "object") {
+        editedTopSites = changes.edited_top_sites.newValue || {};
+        shortcutsChanged = true;
+      }
+      if (changes.added_shortcuts && Array.isArray(changes.added_shortcuts.newValue)) {
+        addedShortcuts = changes.added_shortcuts.newValue;
+        shortcutsChanged = true;
+      }
+      if ("chrome_synced_shortcuts" in changes) {
+        chromeSyncedShortcuts = Array.isArray(changes.chrome_synced_shortcuts.newValue)
+          ? changes.chrome_synced_shortcuts.newValue
+          : null;
+        shortcutsChanged = true;
+      }
+      if (typeof changes.chrome_shortcuts_dirty?.newValue === "boolean") {
+        chromeShortcutsDirty = changes.chrome_shortcuts_dirty.newValue;
+      }
+      if (shortcutsChanged) {
+        renderTopSites();
       }
     });
   }

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>New Tab</title>
+  <link rel="icon" type="image/png" href="icons/blank-16.png">
   <link rel="stylesheet" href="newtab.css">
 </head>
 <body>
@@ -62,11 +63,41 @@
       </div>
     </form>
 
-    <!-- User's Real Chrome Most-Visited Shortcuts -->
+    <!-- User's Real Chrome Most-Visited & Custom Shortcuts -->
     <nav class="top-sites-grid" id="top-sites-grid" aria-label="Shortcuts"></nav>
   </main>
 
+  <!-- Chrome-style Add / Edit Shortcut Dialog -->
+  <div id="shortcut-modal-backdrop" class="shortcut-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcut-modal-title">
+    <div id="shortcut-modal" class="shortcut-modal">
+      <h2 id="shortcut-modal-title" class="shortcut-modal-title">Add shortcut</h2>
+      <form id="shortcut-modal-form" class="shortcut-modal-form" novalidate>
+        <div class="shortcut-field">
+          <label for="shortcut-name-input">Name</label>
+          <input type="text" id="shortcut-name-input" autocomplete="off" maxlength="80">
+        </div>
+        <div class="shortcut-field">
+          <label for="shortcut-url-input">URL</label>
+          <input type="text" id="shortcut-url-input" autocomplete="off" placeholder="https://example.com" required>
+          <span id="shortcut-url-error" class="shortcut-error hidden">Enter a valid URL</span>
+        </div>
+        <div class="shortcut-modal-actions">
+          <button type="button" id="shortcut-cancel-btn" class="modal-btn modal-btn-secondary">Cancel</button>
+          <button type="submit" id="shortcut-done-btn" class="modal-btn modal-btn-primary" disabled>Done</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Chrome-style Undo / Restore Snackbar -->
+  <div id="ntp-snackbar" class="ntp-snackbar hidden" role="status" aria-live="polite">
+    <span id="ntp-snackbar-msg" class="ntp-snackbar-msg">Shortcut removed</span>
+    <button type="button" id="ntp-snackbar-undo" class="ntp-snackbar-btn">Undo</button>
+    <button type="button" id="ntp-snackbar-restore" class="ntp-snackbar-btn">Restore default shortcuts</button>
+  </div>
+
   <script src="engine.js"></script>
+  <script src="storage.js"></script>
   <script src="newtab.js"></script>
 </body>
 </html>

@@ -252,8 +252,8 @@
       if (label) label.textContent = meta.label;
     }
 
-    if (chrome?.storage?.local) {
-      chrome.storage.local.set({ "ascii_animal_theme": animalKey });
+    if (window.AsciiAnimalsStorage && chrome?.storage) {
+      window.AsciiAnimalsStorage.set({ "ascii_animal_theme": animalKey });
     }
   }
 
@@ -273,8 +273,8 @@
   async function init() {
     let enabled = true;
     try {
-      if (chrome?.storage?.local) {
-        const data = await chrome.storage.local.get(["google_theme_enabled", "ascii_animal_theme"]);
+      if (window.AsciiAnimalsStorage && chrome?.storage) {
+        const data = await window.AsciiAnimalsStorage.get(["google_theme_enabled", "ascii_animal_theme"]);
         if (typeof data.google_theme_enabled === "boolean") {
           enabled = data.google_theme_enabled;
         }
@@ -301,7 +301,8 @@
   // Listen for storage changes
   if (chrome?.storage?.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === "local" && changes.ascii_animal_theme) {
+      if (area !== "sync" && area !== "local") return;
+      if (changes.ascii_animal_theme) {
         const newAnimal = changes.ascii_animal_theme.newValue;
         if (newAnimal && newAnimal !== currentAnimal) {
           setAnimal(newAnimal);

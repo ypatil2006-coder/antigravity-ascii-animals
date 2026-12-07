@@ -32,6 +32,13 @@
     </div>
 
     <footer class="popup-footer">
+      <button id="sync-chrome-btn" class="action-btn sync-btn" type="button">
+        <span aria-hidden="true">↻</span>
+        <span>Sync Chrome Shortcuts</span>
+      </button>
+      <div id="sync-status" class="sync-status hidden" role="status" aria-live="polite"></div>
+      <input type="file" id="import-prefs-input" class="hidden" accept=".json,application/json,*/*">
+      <button id="import-prefs-btn" class="text-link-btn hidden" type="button">Import Chrome Preferences file…</button>
       <button id="open-newtab-btn" class="action-btn" type="button">
         <span>Open New Tab</span>
         <span class="btn-arrow">↗</span>
@@ -39,6 +46,7 @@
     </footer>
   </div>
 
+  <script src="storage.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ASCII Animals - Living New Tab & Dark Themes",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Living procedural ASCII animals on Obsidian Black for your New Tab and Google Search with instant theme switching.",
   "chrome_url_overrides": {
     "newtab": "newtab.html"

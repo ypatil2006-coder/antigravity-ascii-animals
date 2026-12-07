@@ -4,8 +4,6 @@
   const googleToggle = document.getElementById("google-theme-toggle");
   const syncChromeBtn = document.getElementById("sync-chrome-btn");
   const syncStatus = document.getElementById("sync-status");
-  const importPrefsInput = document.getElementById("import-prefs-input");
-  const importPrefsBtn = document.getElementById("import-prefs-btn");
   const openNewtabBtn = document.getElementById("open-newtab-btn");
 
   const SPECIES = [
@@ -78,48 +76,29 @@
   }
 
   syncChromeBtn?.addEventListener("click", async () => {
-    if (!window.AsciiAnimalsStorage?.syncChromeShortcuts) return;
+    if (!window.AsciiAnimalsStorage) return;
     syncChromeBtn.disabled = true;
-    showSyncStatus("Syncing shortcuts from Chrome…");
 
-    const res = await window.AsciiAnimalsStorage.syncChromeShortcuts();
-    syncChromeBtn.disabled = false;
-
-    if (res.ok) {
-      importPrefsBtn?.classList.add("hidden");
-      showSyncStatus(`Synced ${res.shortcuts.length} shortcuts (${res.profile})`, "success");
-    } else {
-      importPrefsBtn?.classList.remove("hidden");
-      showSyncStatus("Run ./install-sync.sh for 1-click sync or import file below.", "error");
-    }
-  });
-
-  importPrefsBtn?.addEventListener("click", () => {
-    importPrefsInput?.click();
-  });
-
-  importPrefsInput?.addEventListener("change", async (e) => {
-    const file = e.target?.files?.[0];
-    if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const rawList = parsed?.custom_links?.list;
-      if (!Array.isArray(rawList)) {
-        showSyncStatus("No custom_links found in selected file.", "error");
-        return;
+      let count = 0;
+      if (chrome?.topSites?.get) {
+        const sites = await new Promise(resolve => {
+          chrome.topSites.get(items => resolve(Array.isArray(items) ? items : []));
+        });
+        count = Math.min(sites.length, 9);
       }
-      const shortcuts = window.AsciiAnimalsStorage.normalizeShortcutsList(rawList);
+
       await window.AsciiAnimalsStorage.set({
-        chrome_synced_shortcuts: shortcuts,
-        chrome_shortcuts_dirty: false
+        hidden_top_sites: [],
+        edited_top_sites: {},
+        added_shortcuts: []
       });
-      importPrefsBtn?.classList.add("hidden");
-      showSyncStatus(`Imported ${shortcuts.length} Chrome shortcuts`, "success");
+
+      showSyncStatus(`Synced ${count} Chrome sites`, "success");
     } catch (_) {
-      showSyncStatus("Could not parse Preferences JSON file.", "error");
+      showSyncStatus("Could not read Chrome top sites", "error");
     } finally {
-      importPrefsInput.value = "";
+      syncChromeBtn.disabled = false;
     }
   });
 

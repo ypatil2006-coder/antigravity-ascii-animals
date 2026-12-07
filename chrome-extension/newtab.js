@@ -31,8 +31,6 @@
   let hiddenUrls = new Set();
   let editedTopSites = {};
   let addedShortcuts = [];
-  let chromeSyncedShortcuts = null;
-  let chromeShortcutsDirty = false;
   let openShortcutMenuEl = null;
   let openShortcutMoreBtn = null;
   let editingTarget = null;
@@ -210,9 +208,7 @@
     const payload = {
       hidden_top_sites: Array.from(hiddenUrls),
       edited_top_sites: editedTopSites,
-      added_shortcuts: addedShortcuts,
-      chrome_synced_shortcuts: chromeSyncedShortcuts,
-      chrome_shortcuts_dirty: chromeShortcutsDirty
+      added_shortcuts: addedShortcuts
     };
     if (window.AsciiAnimalsStorage && chrome?.storage) {
       window.AsciiAnimalsStorage.set(payload);
@@ -227,11 +223,7 @@
     return {
       hiddenUrls: Array.from(hiddenUrls),
       editedTopSites: { ...editedTopSites },
-      addedShortcuts: addedShortcuts.map(item => ({ ...item })),
-      chromeSyncedShortcuts: Array.isArray(chromeSyncedShortcuts)
-        ? chromeSyncedShortcuts.map(item => ({ ...item }))
-        : null,
-      chromeShortcutsDirty
+      addedShortcuts: addedShortcuts.map(item => ({ ...item }))
     };
   }
 
@@ -240,10 +232,6 @@
     hiddenUrls = new Set(snap.hiddenUrls || []);
     editedTopSites = { ...(snap.editedTopSites || {}) };
     addedShortcuts = (snap.addedShortcuts || []).map(item => ({ ...item }));
-    chromeSyncedShortcuts = Array.isArray(snap.chromeSyncedShortcuts)
-      ? snap.chromeSyncedShortcuts.map(item => ({ ...item }))
-      : null;
-    chromeShortcutsDirty = Boolean(snap.chromeShortcutsDirty);
     saveShortcutState();
     renderTopSites();
   }
@@ -322,10 +310,7 @@
   function removeShortcutItem(item) {
     closeShortcutMenu();
     const snap = takeSnapshot();
-    if (item.source === "synced" && Array.isArray(chromeSyncedShortcuts)) {
-      chromeSyncedShortcuts = chromeSyncedShortcuts.filter(s => s.id !== item.id);
-      chromeShortcutsDirty = true;
-    } else if (item.source === "added") {
+    if (item.source === "added") {
       addedShortcuts = addedShortcuts.filter(s => s.id !== item.id);
     } else {
       hiddenUrls.add(item.originalUrl);
@@ -337,15 +322,6 @@
   }
 
   function getResolvedShortcuts() {
-    if (Array.isArray(chromeSyncedShortcuts)) {
-      return chromeSyncedShortcuts.slice(0, MAX_SHORTCUTS).map(s => ({
-        source: "synced",
-        id: s.id,
-        title: s.title,
-        url: s.url
-      }));
-    }
-
     const addedUrlSet = new Set(addedShortcuts.map(s => s.url));
     const autoTopSites = cachedTopSites
       .slice(0, MAX_AUTO_TOPSITES)
@@ -513,30 +489,7 @@
     });
   }
 
-  async function syncFromChromeIfClean() {
-    if (chromeShortcutsDirty || isModalOpen() || openShortcutMenuEl) return false;
-    if (!window.AsciiAnimalsStorage?.syncChromeShortcuts) return false;
-    const res = await window.AsciiAnimalsStorage.syncChromeShortcuts();
-    if (res.ok && res.shortcuts.length > 0) {
-      const next = res.shortcuts;
-      const changed =
-        !Array.isArray(chromeSyncedShortcuts) ||
-        next.length !== chromeSyncedShortcuts.length ||
-        next.some((s, i) => s.url !== chromeSyncedShortcuts[i]?.url || s.title !== chromeSyncedShortcuts[i]?.title);
-      chromeSyncedShortcuts = next;
-      if (changed) {
-        renderTopSites();
-      }
-      return true;
-    }
-    return false;
-  }
-
   function refreshTopSitesIfChanged() {
-    if (Array.isArray(chromeSyncedShortcuts)) {
-      syncFromChromeIfClean();
-      return;
-    }
     if (!chrome?.topSites?.get || isModalOpen() || openShortcutMenuEl) return;
     chrome.topSites.get((sites) => {
       const next = Array.isArray(sites) ? sites : [];
@@ -578,25 +531,13 @@
     const finalTitle = rawName || formatSiteLabel({ url });
 
     if (editingTarget) {
-      if (editingTarget.source === "synced" && Array.isArray(chromeSyncedShortcuts)) {
-        chromeSyncedShortcuts = chromeSyncedShortcuts.map(item =>
-          item.id === editingTarget.id ? { ...item, title: finalTitle, url } : item
-        );
-        chromeShortcutsDirty = true;
-      } else if (editingTarget.source === "added") {
+      if (editingTarget.source === "added") {
         addedShortcuts = addedShortcuts.map(item =>
           item.id === editingTarget.id ? { ...item, title: finalTitle, url } : item
         );
       } else {
         editedTopSites[editingTarget.originalUrl] = { title: finalTitle, url };
       }
-    } else if (Array.isArray(chromeSyncedShortcuts)) {
-      chromeSyncedShortcuts.push({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        title: finalTitle,
-        url
-      });
-      chromeShortcutsDirty = true;
     } else {
       addedShortcuts.push({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -617,17 +558,12 @@
     restoreSnapshot(snap);
   });
 
-  snackbarRestoreBtn?.addEventListener("click", async () => {
+  snackbarRestoreBtn?.addEventListener("click", () => {
     lastSnapshot = null;
     hideSnackbar();
     hiddenUrls = new Set();
     editedTopSites = {};
     addedShortcuts = [];
-    chromeShortcutsDirty = false;
-    if (Array.isArray(chromeSyncedShortcuts) && await syncFromChromeIfClean()) {
-      return;
-    }
-    chromeSyncedShortcuts = null;
     saveShortcutState();
     renderTopSites();
   });
@@ -713,9 +649,7 @@
           "ascii_animal_theme",
           "hidden_top_sites",
           "edited_top_sites",
-          "added_shortcuts",
-          "chrome_synced_shortcuts",
-          "chrome_shortcuts_dirty"
+          "added_shortcuts"
         ]);
         if (res?.ascii_animal_theme) {
           savedAnimal = res.ascii_animal_theme;
@@ -728,12 +662,6 @@
         }
         if (Array.isArray(res?.added_shortcuts)) {
           addedShortcuts = res.added_shortcuts;
-        }
-        if (Array.isArray(res?.chrome_synced_shortcuts)) {
-          chromeSyncedShortcuts = res.chrome_synced_shortcuts;
-        }
-        if (typeof res?.chrome_shortcuts_dirty === "boolean") {
-          chromeShortcutsDirty = res.chrome_shortcuts_dirty;
         }
       } else {
         const local = localStorage.getItem("ascii_animal_theme");
@@ -750,12 +678,6 @@
           if (Array.isArray(parsed?.added_shortcuts)) {
             addedShortcuts = parsed.added_shortcuts;
           }
-          if (Array.isArray(parsed?.chrome_synced_shortcuts)) {
-            chromeSyncedShortcuts = parsed.chrome_synced_shortcuts;
-          }
-          if (typeof parsed?.chrome_shortcuts_dirty === "boolean") {
-            chromeShortcutsDirty = parsed.chrome_shortcuts_dirty;
-          }
         }
       }
     } catch (_) {}
@@ -763,7 +685,6 @@
     initEngine(savedAnimal);
     populateMenu();
     loadTopSites();
-    syncFromChromeIfClean();
   }
 
   if (chrome?.storage?.onChanged) {
@@ -788,17 +709,8 @@
         addedShortcuts = changes.added_shortcuts.newValue;
         shortcutsChanged = true;
       }
-      if ("chrome_synced_shortcuts" in changes) {
-        chromeSyncedShortcuts = Array.isArray(changes.chrome_synced_shortcuts.newValue)
-          ? changes.chrome_synced_shortcuts.newValue
-          : null;
-        shortcutsChanged = true;
-      }
-      if (typeof changes.chrome_shortcuts_dirty?.newValue === "boolean") {
-        chromeShortcutsDirty = changes.chrome_shortcuts_dirty.newValue;
-      }
       if (shortcutsChanged) {
-        renderTopSites();
+        loadTopSites();
       }
     });
   }

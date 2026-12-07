@@ -191,21 +191,6 @@ body {
   color: #86efac;
 }
 
-.text-link-btn {
-  background: transparent;
-  border: none;
-  color: #8ab4f8;
-  font-size: 11px;
-  font-family: inherit;
-  cursor: pointer;
-  padding: 2px 4px;
-  text-align: center;
-}
-
-.text-link-btn:hover {
-  text-decoration: underline;
-}
-
 .hidden {
   display: none !important;
 }
